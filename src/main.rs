@@ -88,7 +88,7 @@ struct OptionalElement{
 }
 
 struct SetElement {
-
+  chars: String
 }
 
 struct RepeatElement {
@@ -156,43 +156,68 @@ impl OptionalElement {
 
 impl RegexElement for  ConcatElement {
   fn create_match(&self) -> String {
-    "".into()
+    let mut result = String::new();
+    for elem in &self.elements {
+      result.push_str(&elem.create_match());
+    }
+    result
   }
 }
 
 impl RegexElement for ZeroOrMoreElement {
   fn create_match(&self) -> String {
-    "".into()
+    // TODO:
+    "0".into()
   }
 }
 
 impl RegexElement for OneOrMoreElement {
   fn create_match(&self) -> String {
-    "".into()
+    // TODO:
+    "1".into()
   }
 }
 
 impl RegexElement for OptionalElement{
   fn create_match(&self) -> String {
-    "".into()
+    if rand::random() { 
+      self.element.create_match()
+    }
+    else {
+      "".to_owned()
+    }
   }
 }
 
 impl RegexElement for SetElement {
   fn create_match(&self) -> String {
-    "".into()
+    let index = rand::random::<f64>() * self.chars.len() as f64;
+    self.chars.chars().nth(index as usize).unwrap().into()
   }
 }
 
 impl RegexElement for OrElement {
   fn create_match(&self) -> String {
-    "".into()
+    let which = rand::random::<f64>() * self.elements.len() as f64;
+
+    self.elements[which as usize].create_match()
   }
 }
 
 impl RegexElement for RepeatElement {
   fn create_match(&self) -> String {
-    "".into()
+    let mut result = String::new();
+
+    let mut repeats = self.lower;
+    if self.lower != self.upper {
+      let delta = (self.upper - self.lower) as f64 * rand::random::<f64>();
+      repeats += delta as usize;
+    }
+
+    for _ in 0..repeats {
+      result.push_str(&self.element.create_match())
+    }
+    result
   }
 }
 
@@ -240,7 +265,7 @@ fn parse_set(iter: &mut Peekable<Chars<'_>>) -> SetElement {
   }
   parse_expected(']', iter);
 
-  SetElement{}
+  SetElement{chars: possible_chars}
 }
 
 fn parse_repeat(elem: Box< dyn RegexElement >, iter: &mut Peekable<Chars<'_>>) -> RepeatElement {
@@ -261,62 +286,40 @@ fn parse_repeat(elem: Box< dyn RegexElement >, iter: &mut Peekable<Chars<'_>>) -
 // eg: seeing a '(' could start a BracketedExpression element, which contains all the elements within it.
 //     how to handle seeing a |, though... would need to pop the last element and wrap it in an OrElement?
 fn parse_term<'a>(iter: &mut Peekable<Chars<'a>> ) -> Box< dyn RegexElement > {
-         //elements: &mut Vec::< Box<dyn RegexElement>>) -> Peekable<Chars<'a>> {
-
     let mut concat_elem = ConcatElement::new();
 
-    //let peek = iter.peek().clone();
-    //while let Some(&val) = peek {
     while iter.peek() != None {
       let val = *(iter.peek().unwrap());
-        println!( "got char {}", val);
-        
-        let next: Box< dyn RegexElement > = match val {
-          '\\' => Box::new( parse_special(iter) ),
-          '['  => Box::new( parse_set(iter) ),
-          '*'  => {
-            parse_expected('*', iter);
-            Box::new( ZeroOrMoreElement::new( concat_elem.pop() ) )
+      
+      let next: Box< dyn RegexElement > = match val {
+        '\\' => Box::new( parse_special(iter) ),
+        '['  => Box::new( parse_set(iter) ),
+        '*'  => {
+          parse_expected('*', iter);
+          Box::new( ZeroOrMoreElement::new( concat_elem.pop() ) )
+        },
+        '+'  => {
+          parse_expected('+', iter);
+          Box::new( OneOrMoreElement::new( concat_elem.pop() ) )
+        },
+        '?'  => {
+          parse_expected('?', iter);
+          Box::new( OptionalElement::new( concat_elem.pop() ) )
+        },
+        '{'  => Box::new( parse_repeat( concat_elem.pop(), iter ) ),
+        '('  => {
+          parse_expected('(', iter);
+          let result = parse(iter);
+          parse_expected(')', iter);
+          result
+        },
+        ')' | '|' => break,
+          _   => {
+          iter.next(); // consume it
+          Box::new( TestElement{ c: val } )
           },
-          '+'  => {
-            parse_expected('+', iter);
-            Box::new( OneOrMoreElement::new( concat_elem.pop() ) )
-          },
-          '?'  => {
-            parse_expected('?', iter);
-            Box::new( OptionalElement::new( concat_elem.pop() ) )
-          },
-          '{'  => Box::new( parse_repeat( concat_elem.pop(), iter ) ),
-          '('  => {
-            parse_expected('(', iter);
-            let result = parse(iter);
-            parse_expected(')', iter);
-            result
-          },
-          ')' | '|' => break,
-           _   => {
-            iter.next(); // consume it
-            Box::new( TestElement{ c: val } )
-           },
-        };
-        concat_elem.add(next);
-
-        // meed to roll the parse logic into here...
-        // but then this function could return an OrElement or a ConcatElement...
-        // having a sole or in a concat is wasteful... maybe it just returns a Box<dyn RegexElement>
-        /*
-        match iter.peek() {
-          Some(&')') => break,
-          Some(&'|') =>  {
-            // this is actually an or... make it...
-            while let Some(&'|') = iter.peek() {
-              parse_expected('|', iter);
-              parse_term(iter);
-            }
-          },
-          _ => continue,
-        }
-        */
+      };
+      concat_elem.add(next);
     }
 
     Box::new(concat_elem)
@@ -353,24 +356,6 @@ fn parse_number<'a>(iter: &mut Peekable<Chars<'a>>) -> usize {
 }
 
 fn parse<'a>(iter: &mut Peekable<Chars<'a>>) -> Box< dyn RegexElement > {
-  /*
-  match(iter.peek()) {
-    Some('(') => {
-      parse_expected('(', iter);
-      parse(iter);
-      parse_expected(')', iter);
-    },
-    Some('|') => {
-      // create OrElement
-      while let Some(&'|') = iter.peek() {
-        parse_expected('|', iter);
-        parse(iter);
-      }
-    },
-    Some(_) => parse_term(iter),
-    None => return,
-  }
-  */
   let term = parse_term(iter);
   if let Some(&'|') = iter.peek() {
     let mut or_elem = OrElement::new(term);
@@ -393,14 +378,12 @@ fn main() {
     let regex_str =
         r#"((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)"#;
 
-
     // actually, this is probably better to create a parser struct, and have the
     // iterator as a member of that struct?
     let mut iter = regex_str.chars().peekable();
-    parse(&mut iter);
-/*
-    for element in result.iter() {
-        println!("  elem {}", element.create_match());
+    let result = parse(&mut iter);
+
+    for _ in 0..10 {
+      println!("{}", result.create_match());
     }
-    */
 }
