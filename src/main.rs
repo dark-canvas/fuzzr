@@ -90,7 +90,7 @@ struct OrElement {
   elements: Vec::< Box <dyn RegexElement> >,
 }
 
-struct TestElement {
+struct SingleElement {
     c: char
 }
 
@@ -218,27 +218,27 @@ impl RegexElement for RepeatElement {
   }
 }
 
-impl RegexElement for TestElement {
+impl RegexElement for SingleElement {
     fn create_match(&self) -> String {
         self.c.into()
     }
 }
 
-fn parse_special(iter: &mut Peekable<Chars<'_>>) -> TestElement {
+fn parse_special(iter: &mut Peekable<Chars<'_>>) -> SingleElement {
   // Parse these variants... \n, \t, \007
   parse_expected('\\', iter);
   let c = iter.next().unwrap(); 
   match  c {
-    'n' => TestElement{c : '\n' },
-    't' => TestElement{c : '\t' },
-    '.' => TestElement{c : '.' },
+    'n' => SingleElement{c : '\n' },
+    't' => SingleElement{c : '\t' },
+    '.' => SingleElement{c : '.' },
     '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' => {
       let mut value = c as u8 - ZERO;
       let next = iter.next().unwrap() as u8 - ZERO;
       value = value * 8 + next;
       let last = iter.next().unwrap() as u8 - ZERO;
       value = value * 8 + next;
-      TestElement{c: value as char}
+      SingleElement{c: value as char}
     }
     _ => panic!("Unexpected escape sequence \\{}", c)
   }
@@ -323,7 +323,7 @@ fn parse_term<'a>(iter: &mut Peekable<Chars<'a>> ) -> Box< dyn RegexElement > {
         },
         _   => {
           iter.next(); // consume it
-          Box::new( TestElement{ c: val } )
+          Box::new( SingleElement{ c: val } )
         },
       };
       concat_elem.add(next);
