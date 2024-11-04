@@ -282,6 +282,17 @@ fn parse_repeat(elem: Box< dyn RegexElement >, iter: &mut Peekable<Chars<'_>>) -
   }
 }
 
+fn parse_bracketed(iter: &mut Peekable<Chars<'_>> ) -> Box< dyn RegexElement > {
+  parse_expected('(', iter);
+  // just ignore these for now
+  if parse_optional('?', iter) {
+    parse_expected_one_of(":=!", iter)
+  }
+  let result = parse(iter);
+  parse_expected(')', iter);
+  result
+}
+
 // or should this return elements?  Such that they could be bundled into a RegexElement trait?
 // eg: seeing a '(' could start a BracketedExpression element, which contains all the elements within it.
 //     how to handle seeing a |, though... would need to pop the last element and wrap it in an OrElement?
@@ -307,17 +318,16 @@ fn parse_term<'a>(iter: &mut Peekable<Chars<'a>> ) -> Box< dyn RegexElement > {
           Box::new( OptionalElement::new( concat_elem.pop() ) )
         },
         '{'  => Box::new( parse_repeat( concat_elem.pop(), iter ) ),
-        '('  => {
-          parse_expected('(', iter);
-          let result = parse(iter);
-          parse_expected(')', iter);
-          result
-        },
+        '('  => parse_bracketed(iter),
         ')' | '|' => break,
-          _   => {
+        '^' | '$' => {
+          iter.next();
+          continue; // ignore these
+        },
+        _   => {
           iter.next(); // consume it
           Box::new( TestElement{ c: val } )
-          },
+        },
       };
       concat_elem.add(next);
     }
@@ -329,6 +339,20 @@ fn parse_expected<'a>(exp: char, iter: &mut Peekable<Chars<'a>>) {
   let c = iter.next().unwrap();
 
   assert_eq!(c, exp);
+}
+
+fn parse_optional<'a>(opt: char, iter: &mut Peekable<Chars<'a>>) -> bool {
+  if let Some(&opt) = iter.peek() {
+    iter.next();
+    return true
+  }
+  false
+}
+
+fn parse_expected_one_of<'a>(chars: &'static str, iter: &mut Peekable<Chars<'a>>) {
+  let c = iter.next().unwrap();
+
+  assert_ne!(chars.find(c), None);
 }
 
 fn is_digit(c: char) -> bool {
@@ -373,10 +397,8 @@ fn parse<'a>(iter: &mut Peekable<Chars<'a>>) -> Box< dyn RegexElement > {
 }
 
 fn main() {
-    //let regex_str =
-    //    r#"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"#;
     let regex_str =
-        r#"((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)"#;
+        r#"^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$"#;
 
     // actually, this is probably better to create a parser struct, and have the
     // iterator as a member of that struct?
