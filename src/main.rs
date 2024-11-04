@@ -2,6 +2,12 @@ use std::iter::Peekable;
 use std::str::Chars;
 
 /*
+
+fuzzr: generate strings that would match an arbitrary regex
+
+The following table of precedence is used when creating matching 
+strings:
+
 +---+----------------------------------------------------------+
 |   |             Ere Precedence (from high to low)            |
 +---+----------------------------------------------------------+
@@ -15,31 +21,13 @@ use std::str::Chars;
 | 8 | Alternation                       | |                    |
 +---+-----------------------------------+----------------------+
 
+Not yet implemented but, ultimately, it might be worth compiling 
+the RegexElement tree to bytecode.
 
+Source:
+  ^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$
 
-^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$
-
-parse_expression
-  - create a concat object and iterate through the below rules...
-
-\ => parse_special
-       add to concat group
-[ => parse_set
-       add to concat group
-( => parse_group
-       parse expression
-       parse )
-*, +, ?, {m,n} => pop last term, and wrap it in duplicating entry
-       this only applied ot the previous term
-       single \special char, [] grouping, or a () term...
-| => the entire concat entry becomes the first expression of an or
-     parse expression,
-       while it ends in an or, add it or-element and keep parsing
-
-
-remove the non essential parts (maching or anchors...)
-
-((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)
+Sample byte code:
 
 concat:
   loop 3:
@@ -64,7 +52,8 @@ concat:
         [0-9]
  */
 
- const ZERO: u8 = '0' as u8;
+const ZERO: u8 = '0' as u8;
+const MAX_REPEAT: usize = 4;
 
 pub trait RegexElement {
     fn create_match(&self) -> String;
@@ -166,15 +155,23 @@ impl RegexElement for  ConcatElement {
 
 impl RegexElement for ZeroOrMoreElement {
   fn create_match(&self) -> String {
-    // TODO:
-    "0".into()
+    let mut result = String::new();
+    let iters = rand::random::<f64>() * MAX_REPEAT as f64;
+    for _ in 0..iters as usize {
+      result.push_str(&self.element.create_match());
+    }
+    result
   }
 }
 
 impl RegexElement for OneOrMoreElement {
   fn create_match(&self) -> String {
-    // TODO:
-    "1".into()
+    let mut result = String::new();
+    let iters = rand::random::<f64>() * (MAX_REPEAT-1) as f64 + 1.0;
+    for _ in 0..iters as usize {
+      result.push_str(&self.element.create_match());
+    }
+    result
   }
 }
 
